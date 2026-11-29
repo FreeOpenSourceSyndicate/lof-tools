@@ -129,10 +129,10 @@ saves. The authoritative, complete map is
 | 0x01 | 14 | NUL-terminated name |
 | 0x0C | byte | tamper flag (`0xFC` = engine thinks this char is edited) |
 | 0x17 | byte | level / rank |
-| 0x18 | byte | sex (0 female, 1 male) — lof2 wrongly calls this "class flag" |
+| 0x18 | byte | sex (0 female, 1 male) — lof2 calls this "class flag"; see the note below |
 | 0x19 | byte | alignment (0 lawful, 1 chaotic) |
 | 0x1a | byte | race (0 Human .. 5 Half-Orc) |
-| 0x1b | byte | profession index (0..11; 0xff/0x0c = none) |
+| 0x1b | byte | profession 0..11; **12 = NSC** (recruited special); 0xff = none |
 | 0x1e | byte | total defence / armour class (engine-recomputed; read-only) |
 | 0x20/0x22 | word | max / current HP |
 | 0x25/0x27/0x28/0x2b/0x2d/0x30/0x32/0x34/0x36 | bytes | the nine skills, in the sheet builder's read order (Negotiating, Attack, Defence, Concentration, Pick-pocketing, Stalking, Trap detecting, Trap disarming, Lock picking) |
@@ -145,7 +145,7 @@ saves. The authoritative, complete map is
 | 0x70 | byte | rations |
 | 0x72 | dword | gold (purse) |
 | 0x76 | dword | gold (deposit / bank) — not in lof2 |
-| 0x7a | 8 bytes | language flags (one per language) |
+| 0x7a | 8 bytes | language flags (one per language) — **non-zero means known**, the stored value is not always 1 |
 | 0x82 | 192 | 48 inventory slots x 4 bytes (item, equipped, charges, condition) |
 | 0x142 | 68 | **34** spell slots x 2 bytes (spell index, casts), 0x142..0x185 |
 
@@ -173,6 +173,62 @@ for the editors:
 
 Real example: `GAME1` slot 3 (Laladil) has `0x6a = 1` with the whole spell
 region zeroed — one learned spell, fully spent.
+
+### NSCs: profession byte 12 is a normal game state
+
+A recruited special (NSC) is a member whose profession byte `0x1b` is **12**.
+Two asm sites prove it, and only these two are reachable in the disassembly:
+
+* `0x1DAAB` `mov byte ptr es:[bx+si+0x1b], 0xc` — the recruit routine writes 12
+  unconditionally, one instruction after it stores the member's name;
+* `0x264BD` `cmp byte ptr es:[bx+0x1b], 0xc` — the engine branches on exactly
+  that value (the compare is guarded by `cmp byte ptr es:[bx+0x6a], 0`, i.e. it
+  applies to members with no spells).
+
+lof2 also cites `0x190FF` and `0x195CF` for this flag. **Neither address exists
+in `analysis/lof.asm`** (the disassembly only contains reached code), so those
+two are unverified — do not rely on them.
+
+Consequences:
+
+* `Character::is_nsc()` (== `profession() == kNscProfession`, both in
+  `tables.h`) is the single test; `profession_name(12)` returns `"?? (NSC)"`
+  because the game renders the field as "??";
+* an NSC is **not** corruption. The sanitizer only looks at checksums, so an
+  NSC roster is reported clean (regression test `test_nsc_marker`);
+* the character form shows an explanatory note when the profession is 12.
+
+### `0x18` is sex, not lof2's "class flag"
+
+lof2 calls `0x18` a class flag (1 = PC, 2 = monster) because the one reachable
+write, `0x1DB96`, copies the class record's `rec[0x4c]` there, which is 1 for a
+PC template and 2 for a monster. For an actual party member it is the sex:
+across every present character in `GAME1`, `GAME4` and the shipped rosters the
+byte is only ever 0 or 1 and it tracks the character's sex. Player-chosen names
+can contradict it (two different `Conan` saves hold 0 and 1), so names alone
+prove nothing — but nothing in the data ever produces a 2. **Left as sex.**
+Changing this needs a sex-display asm site, which has not been found.
+
+## Rule: edits must be surgical
+
+Save files and rosters contain bytes whose meaning is unknown, and many bytes
+that look free are not (the name field keeps junk after its NUL; language flags
+hold values other than 1). A tool must therefore never rewrite a whole record or
+a whole file.
+
+* `apply_character_diff(dst, original, edited)` in `character.h` copies only the
+  bytes that differ, and is what `CharacterForm::apply()` uses: the form snapshots
+  the record at `load()` and applies widget values to a copy, then diffs.
+* `serialize_rost` / `serialize_save` already copy from the parsed image rather
+  than rebuilding it, so unknown regions survive.
+* `Character::set_name()` writes the name plus one NUL and leaves the rest of the
+  field alone; `set_language()` only writes when the state actually changes and
+  never normalises a non-zero value to 1.
+
+Both setters were real bugs (a no-op save changed 5 bytes of `ROST`), now covered
+by `test_setter_preserves_unknown_bytes`. Verify any editor change the same way:
+load a file, save without touching anything, and diff — the result must be
+byte-identical.
 
 Fields we are **not** yet sure about (deliberately left out of the editor) are
 listed at the end of `docs/character-format.md`.

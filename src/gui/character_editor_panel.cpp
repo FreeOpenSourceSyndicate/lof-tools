@@ -248,6 +248,12 @@ CharacterForm::CharacterForm(QWidget* parent) : QWidget(parent) {
     spells_->setMaximumHeight(170);
     root->addWidget(spells_);
 
+    nsc_note_ = new QLabel(this);
+    nsc_note_->setWordWrap(true);
+    nsc_note_->setTextFormat(Qt::RichText);
+    nsc_note_->setVisible(false);
+    root->addWidget(nsc_note_);
+
     derived_ = new QLabel(this);
     derived_->setWordWrap(true);
     derived_->setTextFormat(Qt::RichText);
@@ -288,6 +294,7 @@ CharacterForm::CharacterForm(QWidget* parent) : QWidget(parent) {
 
 void CharacterForm::on_any_change() {
     update_revive_note();
+    update_nsc_note();
     if (!loading_) emit changed();
 }
 
@@ -392,38 +399,62 @@ void CharacterForm::load(const Character& c) {
             .arg(c.inv_used())
             .arg(c.tampered() ? tr("SET (0xFC) - will be cleared on save")
                               : tr("clear")));
+    update_nsc_note();
+    baseline_ = c;
     loading_ = false;
 }
 
+// An NSC (recruited special) is marked by profession byte 12, the constant the
+// recruit routine writes.  The game shows such a member's stats as "??" and
+// fights it as its SNSC class, so say so plainly rather than leaving the
+// profession box reading "?? (NSC)" with no explanation.
+void CharacterForm::update_nsc_note() {
+    const bool nsc = profession_->currentData().toInt() == (int)kNscProfession;
+    nsc_note_->setVisible(nsc);
+    if (!nsc) return;
+    nsc_note_->setText(
+        tr("<b>NSC (recruited special).</b> The profession byte is 12, which the "
+           "recruit routine writes for a recruited companion. The game shows this "
+           "member's rolled stats as \"??\" and fights it as its recruited class, "
+           "and it cannot equip items. Setting a real profession turns it back "
+           "into an ordinary character, which is what editing a ROST does."));
+    nsc_note_->setStyleSheet("color: #7a4a00;");
+}
+
 void CharacterForm::apply(Character& c) const {
-    c.set_name(name_->text().toLatin1().constData());
-    c.set_level((uint8_t)level_->value());
-    c.set_sex((uint8_t)sex_->currentData().toInt());
-    c.set_race((uint8_t)race_->currentData().toInt());
-    c.set_profession((uint8_t)profession_->currentData().toInt());
-    c.set_alignment((uint8_t)alignment_->currentData().toInt());
+    // Apply the widgets to a copy of the record as it was loaded, then copy
+    // back only the bytes that actually differ.  Fields the user never touched
+    // therefore keep the file's original bytes -- including bytes this form
+    // does not model and bytes whose meaning is still unknown.
+    Character edited = baseline_;
+    edited.set_name(name_->text().toLatin1().constData());
+    edited.set_level((uint8_t)level_->value());
+    edited.set_sex((uint8_t)sex_->currentData().toInt());
+    edited.set_race((uint8_t)race_->currentData().toInt());
+    edited.set_profession((uint8_t)profession_->currentData().toInt());
+    edited.set_alignment((uint8_t)alignment_->currentData().toInt());
 
-    c.set_str((uint8_t)str_->value());
-    c.set_con((uint8_t)con_->value());
-    c.set_dex((uint8_t)dex_->value());
-    c.set_intel((uint8_t)intel_->value());
-    c.set_wis((uint8_t)wis_->value());
+    edited.set_str((uint8_t)str_->value());
+    edited.set_con((uint8_t)con_->value());
+    edited.set_dex((uint8_t)dex_->value());
+    edited.set_intel((uint8_t)intel_->value());
+    edited.set_wis((uint8_t)wis_->value());
 
-    c.set_hp_cur((uint16_t)hp_cur_->value());
-    c.set_hp_max((uint16_t)hp_max_->value());
-    c.set_status((uint8_t)status_->currentData().toInt());
-    c.set_mp_cur((uint8_t)mp_cur_->value());
-    c.set_mp_max((uint8_t)mp_max_->value());
+    edited.set_hp_cur((uint16_t)hp_cur_->value());
+    edited.set_hp_max((uint16_t)hp_max_->value());
+    edited.set_status((uint8_t)status_->currentData().toInt());
+    edited.set_mp_cur((uint8_t)mp_cur_->value());
+    edited.set_mp_max((uint8_t)mp_max_->value());
 
-    c.set_experience(exp_->value());
-    c.set_gold((uint32_t)gold_->value());
-    c.set_deposit((uint32_t)deposit_->value());
-    c.set_rations((uint8_t)rations_->value());
+    edited.set_experience(exp_->value());
+    edited.set_gold((uint32_t)gold_->value());
+    edited.set_deposit((uint32_t)deposit_->value());
+    edited.set_rations((uint8_t)rations_->value());
 
     for (size_t i = 0; i < skills_.size(); ++i)
-        c.set_skill(i, (uint8_t)skills_[i]->value());
+        edited.set_skill(i, (uint8_t)skills_[i]->value());
     for (size_t i = 0; i < languages_.size(); ++i)
-        c.set_language(i, languages_[i]->isChecked());
+        edited.set_language(i, languages_[i]->isChecked());
 
     for (size_t s = 0; s < char_off::kInventorySlots; ++s) {
         InvSlot slot;
@@ -437,16 +468,16 @@ void CharacterForm::apply(Character& c) const {
         slot.charges =
             (uint8_t)qobject_cast<QSpinBox*>(inventory_->cellWidget((int)s, 4))
                 ->value();
-        c.set_inventory(s, slot);
+        edited.set_inventory(s, slot);
     }
     // The engine scans for the first empty slot, so the count is the leading
     // run of non-empty slots.
     uint8_t used = 0;
     for (size_t s = 0; s < char_off::kInventorySlots; ++s) {
-        if (c.inventory(s).item == 0) break;
+        if (edited.inventory(s).item == 0) break;
         ++used;
     }
-    c.set_byte(char_off::kInvUsed, used);
+    edited.set_byte(char_off::kInvUsed, used);
 
     for (size_t s = 0; s < char_off::kSpellSlots; ++s) {
         auto* combo = qobject_cast<QComboBox*>(spells_->cellWidget((int)s, 1));
@@ -454,12 +485,14 @@ void CharacterForm::apply(Character& c) const {
         slot.id = (uint8_t)combo->currentData().toInt();
         slot.casts =
             (uint8_t)qobject_cast<QSpinBox*>(spells_->cellWidget((int)s, 2))->value();
-        c.set_spell(s, slot);
+        edited.set_spell(s, slot);
     }
     // 0x6a is a plain stored field, not a derived one: the engine leaves it
     // alone when a spell is used up (it only zeroes the slot's id), so
     // recomputing it here would silently drop spells the character still counts.
-    c.set_spell_count((uint8_t)spell_count_->value());
+    edited.set_spell_count((uint8_t)spell_count_->value());
+
+    apply_character_diff(c, baseline_, edited);
 }
 
 // ---------------------------------------------------------------------------

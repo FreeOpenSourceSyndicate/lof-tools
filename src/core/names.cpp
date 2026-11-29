@@ -118,6 +118,9 @@ const char* race_name(uint8_t index) {
 }
 
 const char* profession_name(uint8_t index) {
+    // 12 is not a profession: the recruit routine writes it as the NSC marker
+    // (asm 0x1DAAB), and the engine renders the field as "??" for such a member.
+    if (index == kNscProfession) return "?? (NSC)";
     return index < kProfessionCount ? kProfessionNames[index] : "none";
 }
 

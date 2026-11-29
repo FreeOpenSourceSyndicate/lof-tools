@@ -387,7 +387,119 @@ static void test_character_edit_roundtrip(const std::string& dir) {
     std::remove(tmp.c_str());
 }
 
-// The name tables the editor relies on.
+// An NSC is a recruited special: the recruit routine writes profession byte 12
+// unconditionally (asm 0x1DAAB), and the engine branches on that exact value
+// (asm 0x264BD).  It must never be treated as corruption, and it must not be
+// mistaken for a real profession.
+static void test_nsc_marker(const std::string& dir) {
+    CHECK(kNscProfession == 12);
+    CHECK(std::string(profession_name(kNscProfession)) == "?? (NSC)");
+    CHECK(std::string(profession_name(11)) == "Monk");
+
+    Character c;
+    c.set_present(true);
+    c.set_name("Grischnak");
+    c.set_profession(kNscProfession);
+    CHECK(c.is_nsc());
+    CHECK(c.profession() == 12);
+    // A real profession, and the "empty" marker 0xff, are not NSCs.
+    c.set_profession(0);
+    CHECK(!c.is_nsc());
+    c.set_profession(0xff);
+    CHECK(!c.is_nsc());
+
+    // A sanitizer must leave a valid NSC roster alone: the marker is normal game
+    // state, so the file is reported clean and round-trips byte for byte.
+    std::vector<uint8_t> file;
+    CHECK(read_file(dir + "/ROST1.cheat", file));
+    RostFile rost = parse_rost(file);
+    CHECK(rost.ok);
+    rost.records[0].character.set_profession(kNscProfession);
+    rost.records[0].recompute();
+    rost.records[0].stored_checksum = rost.records[0].actual_checksum;
+    const std::vector<uint8_t> nsc_file = serialize_rost(rost);
+
+    RostFile reparsed = parse_rost(nsc_file);
+    CHECK(reparsed.ok);
+    CHECK(reparsed.all_intact());
+    CHECK(reparsed.records[0].character.is_nsc());
+
+    // A roster whose only oddity is the NSC marker must be reported clean.
+    const std::string nsc_path = dir + "/_nsc_probe.rost";
+    CHECK(write_file(nsc_path, nsc_file));
+    const SanitizeReport report = inspect(nsc_path);
+    CHECK(report.file_ok);
+    CHECK(!report.flagged);
+    CHECK(report.findings.empty());
+    std::remove(nsc_path.c_str());
+}
+
+// The editors must write back only the bytes a form actually changed.  Bytes the
+// tool does not model -- and bytes whose meaning is unknown -- have to survive an
+// edit untouched, or an innocuous change would silently rewrite game state.
+static void test_surgical_diff() {
+    Character original;
+    original.set_present(true);
+    original.set_name("Lara");
+    // Bytes the form does not model: gaps between the known fields and the
+    // tail after the spell slots.  A whole-record rewrite would clobber these.
+    for (size_t off : {0x0f, 0x10, 0x2c, 0x40, 0x71, 0x18f, 0x199}) {
+        original.set_byte(off, 0xa5);
+    }
+
+    Character edited = original;
+    edited.set_name("Nora");
+    edited.set_level(9);
+
+    Character target = original;
+    const size_t written = apply_character_diff(target, original, edited);
+
+    // "Lara" -> "Nora" differs in 2 bytes (L/N, a/o), plus the level byte.
+    CHECK(written == 3);
+    CHECK(target.name() == "Nora");
+    CHECK(target.level() == 9);
+    // Everything else, including the unknown bytes, is unchanged.
+    for (size_t off : {0x0f, 0x10, 0x2c, 0x40, 0x71, 0x18f, 0x199}) {
+        CHECK(target.byte(off) == 0xa5);
+    }
+
+    // A no-op edit writes nothing at all.
+    Character untouched = original;
+    CHECK(apply_character_diff(untouched, original, original) == 0);
+    CHECK(untouched.raw() == original.raw());
+}
+
+// Two setters used to rewrite bytes they had no business touching, which made a
+// "no-op" save change the file.  Both are reachable from the editor forms.
+static void test_setter_preserves_unknown_bytes() {
+    // The engine reads the name only up to its NUL; the rest of the 14-byte
+    // field is scratch space it never clears (real saves hold junk there).
+    Character c;
+    c.set_name("Bob");                     // NUL at +3, junk after it
+    c.raw()[char_off::kName + 7] = 0x72;
+    c.raw()[char_off::kName + 13] = 0x21;
+    CHECK(c.name() == "Bob");
+    c.set_name("Bob");                     // same name again
+    CHECK(c.raw()[char_off::kName + 7] == 0x72);
+    CHECK(c.raw()[char_off::kName + 13] == 0x21);
+    c.set_name("Al");                      // shorter name
+    CHECK(c.name() == "Al");
+    CHECK(c.raw()[char_off::kName + 7] == 0x72);
+    CHECK(c.raw()[char_off::kName + 13] == 0x21);
+
+    // Language flags are tested for zero/non-zero, but real saves store values
+    // other than 1.  Marking an already-known language must not normalise it.
+    Character l;
+    l.raw()[char_off::kLanguages + 0] = 2;
+    CHECK(l.knows_language(0));
+    l.set_language(0, true);
+    CHECK(l.raw()[char_off::kLanguages + 0] == 2);
+    l.set_language(0, false);
+    CHECK(l.raw()[char_off::kLanguages + 0] == 0);
+    l.set_language(1, true);
+    CHECK(l.raw()[char_off::kLanguages + 1] == 1);
+}
+
 static void test_tables() {
     CHECK(kItemCount == 185);
     CHECK(kSpellCount == 141);
@@ -606,6 +718,9 @@ int main(int argc, char** argv) {
     test_revive_state(dir);
     test_estimate_hp_max();
     test_revive_roundtrip(dir);
+    test_nsc_marker(dir);
+    test_surgical_diff();
+    test_setter_preserves_unknown_bytes();
     test_tables();
 
     std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);

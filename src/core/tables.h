@@ -34,6 +34,12 @@ constexpr size_t kAlignmentCount = 2;
 constexpr size_t kSkillCount = 9;
 constexpr size_t kLanguageCount = 8;
 
+// The profession byte value that marks a recruited special (an NSC).  The
+// recruit routine writes it unconditionally (asm 0x1DAAB `mov byte ptr
+// es:[bx+si+0x1b], 0xc`), it sits one past the last real profession, and the
+// engine tests it directly at asm 0x264BD (`cmp byte ptr es:[bx+0x1b], 0xc`).
+constexpr uint8_t kNscProfession = 12;
+
 // The character condition/status table (char offset 0x1f).  Eight entries; the
 // engine's own table is 8 fixed 6-byte short forms at image 0x3cca0 with the
 // NUL-separated long forms at 0x3ccd0.  See docs/character-status-and-revive.md.
