@@ -49,14 +49,18 @@ jobs:
       # offscreen platform and require it to stay alive instead of crashing.
       - name: Smoke-test the GUI
         run: |
-          set -x
+          # The step shell runs with -e, so a non-zero exit from `timeout` would
+          # abort before we can inspect it.  Disable that for this command.
+          set +e
           QT_QPA_PLATFORM=offscreen timeout 5 ./build/lof-tools testdata/GAME1
           rc=$?
+          set -e
           # 124 is the timeout firing, which means the app ran until we killed it.
           if [ "$rc" -ne 124 ]; then
             echo "GUI exited early with $rc" >&2
             exit 1
           fi
+          echo "GUI stayed alive for 5s (exit 124 from timeout) - OK"
 
       - name: Install into dist/
         run: |
