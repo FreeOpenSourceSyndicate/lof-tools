@@ -370,6 +370,30 @@ Full write-up: `docs/character-status-and-revive.md`.
   not a new window. Keep the default window size within the screen and put large
   forms in a `QScrollArea`.
 
+## Working with the lof2 sibling repo
+
+`lof2` (`https://github.com/FreeOpenSourceSyndicate/lof2`) is a separate project
+that reimplements the game. We do **not** contribute to it, but it is the best
+secondary source and it is worth reading before claiming engine behaviour.
+Practical points learned the hard way:
+
+- Its disassembly is `analysis/lof.asm`. **Only reached code is present**, so a
+  missing address means "never executed", not "I misread it". `grep '^1DAAB:'`
+  is the way to check whether an address really exists; two addresses lof2 cites
+  for the profession flag (`0x190FF`, `0x195CF`) are absent.
+- The file has **desync gaps** ("data / unreached bytes skipped"). A routine you
+  read may be missing instructions, so describe what you can read, not a full
+  transcription.
+- `docs/GUESSWORK.md` and `docs/blockers/*.md` distinguish proven findings from
+  open items (the `G-0NN` ids). Its `notes-*.md` files carry the dated evidence.
+- lof2's vocabulary is not always ours. "NSC" there usually means the
+  `SYST/NSC<dd>` NPC/monster record table, while our `kNscProfession` /
+  `is_nsc()` mean "member filled from a class/SNSC template".
+- Its open items can be *closed* from here: G-018 listed a "finalize step" that
+  sets `present=1` as undecoded, and the writes are readable at
+  `0x1DA40..0x1DCBB` (see the profession section above). Conversely, some of its
+  older prose is stale — check the newest dated note in the file.
+
 ## Next tasks
 
 - **Save-game editor** (done for party position): `SaveEditorPanel` edits the
