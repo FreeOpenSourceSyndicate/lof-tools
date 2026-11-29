@@ -77,4 +77,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dist/lof-tools
           git commit -m "Update dist/lof-tools to ${GITHUB_SHA::7} [skip ci]"
+          # Deliberately a plain push, not a force: if main moved while we were
+          # building, this fails instead of overwriting someone's commit with a
+          # binary built from an older tree.  The concurrency group cancels the
+          # superseded run, and the newer run rebuilds from the newer tip.
           git push origin HEAD:main
