@@ -404,6 +404,22 @@ Practical consequences:
   stays ~300 KB). Do not switch it to a static Qt build; that would bloat the
   repo by tens of megabytes.
 
+Two traps that bit this workflow when it was written — worth knowing before you
+edit it:
+
+- **The literal text `[skip ci]` anywhere in a commit message suppresses *all*
+  CI for that commit**, not just the workflow that reads it. A commit message
+  that merely *described* the `[skip ci]` mechanism silenced the whole pipeline
+  and the PR showed no checks at all. Refer to it as "the CI-skip marker" in
+  prose instead.
+- **Actions runs `run:` steps with `bash -e`.** A smoke test that expects
+  `timeout` to return 124 must wrap the call in `set +e` … `set -e`, or `-e`
+  aborts the step before the exit status can be checked, and the step fails on
+  the success path.
+
+Also: a job that builds with `--target lof-tools` produces no `lof-tests`, so
+`ctest` fails with "Unable to find executable". Build the default target.
+
 ## Working with the lof2 sibling repo
 
 `lof2` (`https://github.com/FreeOpenSourceSyndicate/lof2`) is a separate project
