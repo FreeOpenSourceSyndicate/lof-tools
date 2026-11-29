@@ -387,10 +387,10 @@ static void test_character_edit_roundtrip(const std::string& dir) {
     std::remove(tmp.c_str());
 }
 
-// An NSC is a recruited special: the recruit routine writes profession byte 12
-// unconditionally (asm 0x1DAAB), and the engine branches on that exact value
-// (asm 0x264BD).  It must never be treated as corruption, and it must not be
-// mistaken for a real profession.
+// Profession byte 12 is one past the 12-entry name table.  The slot-fill routine
+// writes it unconditionally (asm 0x1DAAB) and the game draws "??" for it, so it
+// must never be treated as corruption, and must not be mistaken for a real
+// profession.  What else the engine does with the value is unverified.
 static void test_nsc_marker(const std::string& dir) {
     CHECK(kNscProfession == 12);
     CHECK(std::string(profession_name(kNscProfession)) == "?? (NSC)");
@@ -577,6 +577,18 @@ static void test_save_editor_roundtrip(const std::string& dir) {
     rost.set_save_location(42);
     CHECK(rost.save_location() == 0);
     CHECK(rost.serialize() == rost.serialize());
+
+    // Opening a file and saving it without editing anything must reproduce the
+    // original bytes.  This is the guarantee the diff-based write buys us: the
+    // editor models only some fields, so any byte it does not understand has to
+    // survive untouched.  Both file kinds, since they use different writers.
+    for (const char* name : {"/GAME4", "/ROST.user"}) {
+        std::vector<uint8_t> original;
+        CHECK(read_file(dir + name, original));
+        CharacterDocument noop = CharacterDocument::load(dir + name);
+        CHECK(noop.ok());
+        CHECK(noop.serialize() == original);
+    }
 }
 
 

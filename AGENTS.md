@@ -174,29 +174,66 @@ for the editors:
 Real example: `GAME1` slot 3 (Laladil) has `0x6a = 1` with the whole spell
 region zeroed — one learned spell, fully spent.
 
-### NSCs: profession byte 12 is a normal game state
+### Profession byte 12 marks a template-filled member (an NSC)
 
-A recruited special (NSC) is a member whose profession byte `0x1b` is **12**.
-Two asm sites prove it, and only these two are reachable in the disassembly:
+The profession name table has exactly **12** entries, 0..11 (`LOF.EXE` 0x41e98;
+`kProfessionCount == 12` here). The routine that fills a party slot from a
+class/SNSC template writes the constant **12** into the profession byte:
 
-* `0x1DAAB` `mov byte ptr es:[bx+si+0x1b], 0xc` — the recruit routine writes 12
-  unconditionally, one instruction after it stores the member's name;
-* `0x264BD` `cmp byte ptr es:[bx+0x1b], 0xc` — the engine branches on exactly
-  that value (the compare is guarded by `cmp byte ptr es:[bx+0x6a], 0`, i.e. it
-  applies to members with no spells).
+```
+1DAA2: mov es, [0xb036]                       ; party image being filled
+1DAA6: les bx, es:[0x30]
+1DAAB: mov byte ptr es:[bx+si+0x1b], 0xc      ; profession := 12
+```
 
-lof2 also cites `0x190FF` and `0x195CF` for this flag. **Neither address exists
-in `analysis/lof.asm`** (the disassembly only contains reached code), so those
-two are unverified — do not rely on them.
+`si` is `0x19a * slot` (the `imul word ptr [bp+0xa]` just above), so this is the
+party record's profession byte, and 0x19a == 410 is our `kCharSize`. Because 12
+is one past the table the party panel runs off the end and draws two `?` glyphs —
+lof2 matched that against the oracle screenshot
+(`docs/notes-maintainer-town.md`, "Out-of-range profession").
 
-Consequences:
+The routine is a **whole slot fill**, not just this byte. It writes `+0x18`
+(from the template's `+0x4c`), `+0x1c`, `+0x1d`, `+0x1e`, `+0x20`/`+0x22` (HP
+from a roll at `0x1DA40..0x1DA89`), `+0x4e`=100, `+0x50`=0, `+0x56`, `+0x64` =
+**0x1324**, `+0x70`, `+0x142`, `+0x143`, `+0x10`, and finally **`present = 1`**
+at `0x1DCB3` before returning at `0x1DCBB`. The rest of the record stays zero,
+which is exactly what the shipped recruit looks like:
 
-* `Character::is_nsc()` (== `profession() == kNscProfession`, both in
-  `tables.h`) is the single test; `profession_name(12)` returns `"?? (NSC)"`
-  because the game renders the field as "??";
-* an NSC is **not** corruption. The sanitizer only looks at checksums, so an
-  NSC roster is reported clean (regression test `test_nsc_marker`);
-* the character form shows an explanatory note when the profession is 12.
+```
+testdata/GAME1 slot 2 "Siegurd":  present=1  level=0  profession=12  defence=90
+  hp=96/96  0x64=0x1324  str/con/dex/int/wis=0 0x11=0 0x60=0 0x76=0 0x7a=0
+```
+
+Note that lof2's `docs/GUESSWORK.md` (G-018) still lists "a later finalize step
+sets `present`=1 and the NSC class fields (`+0x18`=1, `+0x1b`=12, `+0x1e`=90,
+`+0x64`=36) — that finalize is **undecoded**". The writes above are that step:
+`0x64` is the word `0x1324` (= 4900, so its low byte is 36), the same routine
+sets `present` and the class fields, and the values match the shipped record
+byte for byte. (The disassembly has ~17 desync gaps inside this range, so treat
+it as "the writes we can read", not a complete transcription.)
+
+**What is safe to say:** 12 is written by the template-fill path, the table ends
+at 11, the game draws `??`, and such a member has a zeroed stat block. That is
+why `Character::is_nsc()` is a useful test and why the sanitizer must treat the
+value as normal, not as corruption (`test_nsc_marker`).
+
+**What is NOT established — do not claim it:** the purpose of the
+`0x264BD` test (`cmp byte ptr es:[bx+0x1b], 0xc`). It sits inside a counting
+loop — `0x264B6` tests `+0x6a` (spell count), and `0x264C4` bumps a 32-bit
+counter that is then compared against 2, 3 and 4 — and what that loop counts is
+undecoded. In particular do not write that 12 "skips the numeric sheet fields"
+or "selects the NSC combat path"; the `??` glyphs are explained by the table
+running off its end, and lof2's own note calls the combat/equip behaviour a
+property of the zeroed stat block, not of this branch.
+
+Also: in lof2, "NSC" primarily names the `SYST/NSC<dd>` NPC/monster record table
+(`docs/blockers/A.md`). Our `kNscProfession` / `is_nsc()` use the word in the
+narrower "member filled from an SNSC template" sense; keep that distinction in
+mind when reading their docs.
+
+**lof2 cites `0x190FF` and `0x195CF` for this flag. Neither address exists in
+`analysis/lof.asm`** (it only contains reached code), so those two are
+unverifiable and must not be relied on.
 
 ### `0x18` is sex, not lof2's "class flag"
 

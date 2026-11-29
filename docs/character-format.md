@@ -29,7 +29,7 @@ The character struct itself is always **410 (0x19a)** bytes.
 | 0x18 | 1 | sex | verified | 0 = female, 1 = male (the lof2 project labels this "class flag"; it is sex) |
 | 0x19 | 1 | alignment | verified | 0 = lawful, 1 = chaotic |
 | 0x1a | 1 | race | verified | 0 Human, 1 Half-Elf, 2 Elf, 3 Halfling, 4 Dwarf, 5 Half-Orc |
-| 0x1b | 1 | profession | verified | 0..11; **12 = NSC** (recruited special, asm `0x1DAAB` writes it, `0x264BD` tests it); 0xff = none (e.g. the Siegurd template) |
+| 0x1b | 1 | profession | verified | 0..11; **12 = off-table** (the slot-fill routine writes it, asm `0x1DAAB`; the game draws `??`); 0xff = none (e.g. the Siegurd template) |
 | 0x1e | 1 | defence (AC) | likely | recomputed by the engine's armour routine; shown read-only |
 | 0x20 | 2 | HP max | verified | word |
 | 0x22 | 2 | HP current | verified | word |

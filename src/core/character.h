@@ -36,13 +36,13 @@ constexpr size_t kLevel      = 0x17;  // byte  level / rank
 constexpr size_t kSex        = 0x18;  // byte  0 = female, 1 = male
 constexpr size_t kAlignment  = 0x19;  // byte  0 = lawful, 1 = chaotic
 constexpr size_t kRace       = 0x1a;  // byte  0 Human .. 5 Half-Orc
-// 0x1b is the profession index 0..11.  The value 12 is not a profession: it is
-// the marker the recruit routine writes unconditionally (asm 0x1DAAB
-// `mov byte ptr es:[bx+si+0x1b], 0xc`), so a member carrying 12 is an NSC (a
-// recruited special).  The engine tests it at asm 0x264BD
-// (`cmp byte ptr es:[bx+0x1b], 0xc`) and uses it to skip the numeric sheet
-// fields (they render as "??") and to take the separate NSC combat path.
-constexpr size_t kProfession = 0x1b;  // byte  profession 0..11; 12 = NSC
+// 0x1b is the profession index.  The routine that fills a party slot from a
+// class/SNSC template writes the constant 12 there (asm 0x1DAAB), so a member
+// carrying 12 came from that path, not from character generation.  The name
+// table has only 12 entries, so 12 is one past the end and the party panel draws
+// two "?" glyphs for it (lof2 matched that against the oracle).  Such a member
+// also has a zeroed stat block, which is what the sheet renders as "??".
+constexpr size_t kProfession = 0x1b;  // byte  profession 0..11; 12 = template-filled
 constexpr size_t kDefence    = 0x1e;  // byte  total defence / armour class
 constexpr size_t kStatus     = 0x1f;  // byte  condition index (0 Good .. 7 Dead)
 constexpr size_t kHpMax      = 0x20;  // word  maximum hit points
@@ -206,10 +206,13 @@ public:
     uint8_t profession() const { return raw_[char_off::kProfession]; }
     void set_profession(uint8_t v) { raw_[char_off::kProfession] = v; }
 
-    // True for a recruited special (NSC): the profession byte is the constant
-    // 12 the recruit routine writes (asm 0x1DAAB).  Such a member has no rolled
-    // per-character stats -- the game renders those as "??" -- and fights as its
-    // SNSC class instead of using the normal action path (asm 0x264BD).
+    // True when the profession byte is the constant 12 that the slot-fill
+    // routine writes from a class/SNSC template (asm 0x1DAAB).  Such a member
+    // shows two "?" glyphs where the profession belongs (the name table ends at
+    // 11) and carries a zeroed stat block, which the sheet renders as "??".  The
+    // game is perfectly happy with the value -- it is not corruption, and the
+    // sanitizer must not "repair" it.  See the note on kProfession for what is
+    // proven and what is not.
     bool is_nsc() const { return profession() == kNscProfession; }
     uint8_t defence() const { return raw_[char_off::kDefence]; }
 

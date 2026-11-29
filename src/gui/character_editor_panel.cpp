@@ -404,20 +404,22 @@ void CharacterForm::load(const Character& c) {
     loading_ = false;
 }
 
-// An NSC (recruited special) is marked by profession byte 12, the constant the
-// recruit routine writes.  The game shows such a member's stats as "??" and
-// fights it as its SNSC class, so say so plainly rather than leaving the
-// profession box reading "?? (NSC)" with no explanation.
+// A member whose profession byte is 12 came from the slot-fill path that copies
+// a class/SNSC template (asm 0x1DAAB writes the constant), not from character
+// generation.  The profession name table has 12 entries, so the game prints two
+// "?" glyphs in that field, and the member's stat block stays zeroed, which the
+// sheet renders as "??".  Say only what is established.
 void CharacterForm::update_nsc_note() {
     const bool nsc = profession_->currentData().toInt() == (int)kNscProfession;
     nsc_note_->setVisible(nsc);
     if (!nsc) return;
     nsc_note_->setText(
-        tr("<b>NSC (recruited special).</b> The profession byte is 12, which the "
-           "recruit routine writes for a recruited companion. The game shows this "
-           "member's rolled stats as \"??\" and fights it as its recruited class, "
-           "and it cannot equip items. Setting a real profession turns it back "
-           "into an ordinary character, which is what editing a ROST does."));
+        tr("<b>Template-filled member (profession 12).</b> The game's profession "
+           "table has 12 entries (0-11), so it draws \"??\" in this field. This "
+           "value is written by the routine that fills a slot from a class "
+           "template (asm 0x1DAAB), and such a member keeps a zeroed stat block. "
+           "It is a normal state, not corruption. Pick a real profession to turn "
+           "the member into an ordinary character."));
     nsc_note_->setStyleSheet("color: #7a4a00;");
 }
 
