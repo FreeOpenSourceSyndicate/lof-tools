@@ -34,6 +34,13 @@ constexpr size_t kAlignmentCount = 2;
 constexpr size_t kSkillCount = 9;
 constexpr size_t kLanguageCount = 8;
 
+// The profession byte value the slot-fill routine writes unconditionally when it
+// copies a class/SNSC template into a party slot (asm 0x1DAAB `mov byte ptr
+// es:[bx+si+0x1b], 0xc`).  It is one past the last real profession (the name
+// table has 12 entries, 0..11), so the party panel draws two "?" glyphs for it.
+// Treat it as an off-table value, not as a profession, and never as corruption.
+constexpr uint8_t kNscProfession = 12;
+
 // The character condition/status table (char offset 0x1f).  Eight entries; the
 // engine's own table is 8 fixed 6-byte short forms at image 0x3cca0 with the
 // NUL-separated long forms at 0x3ccd0.  See docs/character-status-and-revive.md.

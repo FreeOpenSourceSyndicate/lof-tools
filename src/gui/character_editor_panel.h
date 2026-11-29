@@ -29,7 +29,11 @@ public:
     explicit CharacterForm(QWidget* parent = nullptr);
 
     void load(const Character& c);   // copy character -> widgets
-    void apply(Character& c) const;  // copy widgets -> character
+    // Write back only the bytes the widgets changed since load().  Every other
+    // byte of `c` -- including fields this form does not model and bytes whose
+    // meaning is unknown -- is left exactly as it was, so an edit can never
+    // disturb parts of the record we do not understand.
+    void apply(Character& c) const;
 
 signals:
     void changed();
@@ -40,6 +44,7 @@ private slots:
 
 private:
     void update_revive_note();
+    void update_nsc_note();
 
     QLineEdit* name_ = nullptr;
     QSpinBox* level_ = nullptr;
@@ -74,7 +79,13 @@ private:
     QLabel* revive_note_ = nullptr;
     QPushButton* restore_ = nullptr;
     QLabel* derived_ = nullptr;
+    QLabel* nsc_note_ = nullptr;
     bool loading_ = false;
+
+    // The record exactly as load() last saw it.  apply() writes a field only
+    // when its widget now disagrees with this snapshot, so untouched fields keep
+    // whatever bytes the file held -- including bytes with no known meaning.
+    Character baseline_;
 };
 
 // Tab that edits a ROST roster or a save game one character at a time.  Saving

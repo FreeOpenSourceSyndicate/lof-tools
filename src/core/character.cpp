@@ -47,4 +47,16 @@ const std::vector<FieldInfo>& character_fields() {
     return fields;
 }
 
+size_t apply_character_diff(Character& dst, const Character& original,
+                            const Character& edited) {
+    size_t written = 0;
+    for (size_t i = 0; i < kCharSize; ++i) {
+        const uint8_t v = edited.raw()[i];
+        if (v == original.raw()[i]) continue;
+        dst.raw()[i] = v;
+        ++written;
+    }
+    return written;
+}
+
 }  // namespace loftools

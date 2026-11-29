@@ -26,10 +26,23 @@ constexpr size_t kPresent    = 0x00;  // byte  non-zero: slot holds a character
 constexpr size_t kName       = 0x01;  // 14    NUL-terminated name
 constexpr size_t kTamperFlag = 0x0c;  // byte  0xFC marks a "fraud" character
 constexpr size_t kLevel      = 0x17;  // byte  level / rank
+// 0x18 holds the sex of a player character: 0 female, 1 male.  The only write
+// the disassembly reaches (asm 0x1DB96, the SNSC seed) copies the class record's
+// `rec[0x4c]` here, which is 1 for a PC template and 2 for a monster -- that is
+// why lof2 calls the byte a "class flag".  For an actual player character it is
+// the generator's sex choice: across every present member of GAME1, GAME4 and
+// the shipped ROST the byte is 0 or 1 and never 2, and it tracks the character's
+// sex.  (Player-chosen names can contradict it, so names alone are not proof.)
 constexpr size_t kSex        = 0x18;  // byte  0 = female, 1 = male
 constexpr size_t kAlignment  = 0x19;  // byte  0 = lawful, 1 = chaotic
 constexpr size_t kRace       = 0x1a;  // byte  0 Human .. 5 Half-Orc
-constexpr size_t kProfession = 0x1b;  // byte  index into the profession table (0x0c/0xff = none)
+// 0x1b is the profession index.  The routine that fills a party slot from a
+// class/SNSC template writes the constant 12 there (asm 0x1DAAB), so a member
+// carrying 12 came from that path, not from character generation.  The name
+// table has only 12 entries, so 12 is one past the end and the party panel draws
+// two "?" glyphs for it (lof2 matched that against the oracle).  Such a member
+// also has a zeroed stat block, which is what the sheet renders as "??".
+constexpr size_t kProfession = 0x1b;  // byte  profession 0..11; 12 = template-filled
 constexpr size_t kDefence    = 0x1e;  // byte  total defence / armour class
 constexpr size_t kStatus     = 0x1f;  // byte  condition index (0 Good .. 7 Dead)
 constexpr size_t kHpMax      = 0x20;  // word  maximum hit points
@@ -167,9 +180,18 @@ public:
         }
         return s;
     }
+    // The engine only reads up to the NUL, so the bytes after it are free
+    // scratch space it never clears.  Preserve them: a shorter name must not
+    // rewrite the rest of the field.
     void set_name(const std::string& n) {
-        for (size_t i = 0; i < 14; ++i)
-            raw_[char_off::kName + i] = i < n.size() ? (uint8_t)n[i] : 0;
+        for (size_t i = 0; i < 14; ++i) {
+            if (i < n.size()) {
+                raw_[char_off::kName + i] = (uint8_t)n[i];
+            } else if (i == n.size()) {
+                raw_[char_off::kName + i] = 0;
+                break;
+            }
+        }
     }
 
     // --- identity ---
@@ -183,6 +205,15 @@ public:
     void set_race(uint8_t v) { raw_[char_off::kRace] = v; }
     uint8_t profession() const { return raw_[char_off::kProfession]; }
     void set_profession(uint8_t v) { raw_[char_off::kProfession] = v; }
+
+    // True when the profession byte is the constant 12 that the slot-fill
+    // routine writes from a class/SNSC template (asm 0x1DAAB).  Such a member
+    // shows two "?" glyphs where the profession belongs (the name table ends at
+    // 11) and carries a zeroed stat block, which the sheet renders as "??".  The
+    // game is perfectly happy with the value -- it is not corruption, and the
+    // sanitizer must not "repair" it.  See the note on kProfession for what is
+    // proven and what is not.
+    bool is_nsc() const { return profession() == kNscProfession; }
     uint8_t defence() const { return raw_[char_off::kDefence]; }
 
     // --- vital statistics ---
@@ -245,11 +276,20 @@ public:
     }
 
     // --- languages (one flag byte per language) ---
+    // The engine only tests these for zero/non-zero, but the shipped saves store
+    // values other than 1 (e.g. 2), so "known" must not rewrite a byte that is
+    // already non-zero -- the exact value may carry meaning we have not decoded.
     bool knows_language(size_t index) const {
         return index < 8 && raw_[char_off::kLanguages + index] != 0;
     }
     void set_language(size_t index, bool known) {
-        if (index < 8) raw_[char_off::kLanguages + index] = known ? 1 : 0;
+        if (index >= 8) return;
+        uint8_t& v = raw_[char_off::kLanguages + index];
+        if (!known) {
+            v = 0;
+        } else if (v == 0) {
+            v = 1;
+        }
     }
 
     // --- inventory ---
@@ -310,6 +350,17 @@ private:
 
     std::array<uint8_t, kCharSize> raw_;
 };
+
+// Copy into `dst` only the bytes where `edited` differs from `original`.  Every
+// other byte of `dst` is left untouched, so a caller that models only some
+// fields can never disturb the ones it does not understand.  Returns the number
+// of bytes written.
+//
+// This is the rule the editors must follow: a save file carries bytes whose
+// meaning is still unknown, and rewriting a whole 410-byte record (or a whole
+// file) would replace them with whatever our model happened to default to.
+size_t apply_character_diff(Character& dst, const Character& original,
+                            const Character& edited);
 
 }  // namespace loftools
 
