@@ -38,7 +38,8 @@ jobs:
       - name: Build (Release)
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j"$(nproc)" --target lof-tools
+          # Build everything, not just lof-tools: ctest needs lof-tests to exist.
+          cmake --build build -j"$(nproc)"
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
