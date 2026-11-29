@@ -41,6 +41,27 @@ checksum = acc & 0xFFFFFFFF
 The sanitizer recomputes this value, clears any stale tamper flag, and writes
 the file back only when something actually changed.
 
+## Download a ready build
+
+`dist/lof-tools` in this repository is a compiled Release build of the GUI, so
+you can try the tool without installing a compiler or Qt:
+
+```sh
+git clone https://github.com/FreeOpenSourceSyndicate/lof-tools
+cd lof-tools
+./dist/lof-tools
+```
+
+It is rebuilt and committed automatically on every merge to `main`, so the
+committed file always matches the current source. You still need the Qt 6
+runtime libraries installed — for example `libqt6widgets6` on Ubuntu 24.04 or
+`libqt6widgets6t64` on Debian 13.
+
+Caveat: this is an **x86_64 Linux** binary, built on the CI runner. It will not
+run on Windows or macOS, and it needs a glibc at least as new as that runner's.
+For other platforms, or to be sure the binary matches your system, build it
+yourself (see below).
+
 ## Building
 
 Requirements:

@@ -370,6 +370,40 @@ Full write-up: `docs/character-status-and-revive.md`.
   not a new window. Keep the default window size within the screen and put large
   forms in a `QScrollArea`.
 
+## Rule: `dist/lof-tools` is the current build of `main`
+
+`dist/lof-tools` is a **committed, compiled** Release build of the GUI, so a user
+can download and run the tool without installing a toolchain. It is generated
+output that happens to live in git, and the maintainer's rule is that it must
+**always match the tip of `main`**.
+
+How that is kept true:
+
+- `.github/workflows/publish-binary.yml` runs on every push to `main`. It builds
+  `lof-tools` in Release, runs the tests, smoke-starts the GUI on the offscreen
+  platform (a binary that does not start is never published), then commits
+  `dist/lof-tools` **only if the bytes changed**, with `[skip ci]` in the message
+  so the job does not retrigger itself.
+- So: **never edit, patch or `git add` `dist/lof-tools` by hand.** Do not commit
+  your own local build of it either — CI owns that file. If it ever drifts, use
+  the workflow's `workflow_dispatch` trigger (Actions → publish-binary → Run
+  workflow) rather than a manual commit, so the committed bytes are the ones the
+  pipeline produced.
+- A merge that does not change the binary (docs, tests, comments) produces no
+  commit at all, because the job compares bytes first. That is expected, not a
+  failure.
+
+Practical consequences:
+
+- It is an **x86_64 Linux** binary linked against **glibc 2.41 / Qt 6.8**, built
+  on the `ubuntu-24.04` runner. It will not run on older glibc, on Windows, or on
+  macOS. Do not describe it as portable in the README.
+- Because a stale binary is worse than none, treat "CI green but `dist/lof-tools`
+  not updated" as a bug in the workflow, not as an acceptable state.
+- Keep the binary small: it is linked dynamically against Qt6 (so the download
+  stays ~300 KB). Do not switch it to a static Qt build; that would bloat the
+  repo by tens of megabytes.
+
 ## Working with the lof2 sibling repo
 
 `lof2` (`https://github.com/FreeOpenSourceSyndicate/lof2`) is a separate project

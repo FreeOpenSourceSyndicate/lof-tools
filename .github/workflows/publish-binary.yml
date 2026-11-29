@@ -1,0 +1,75 @@
+name: publish-binary
+
+# Keeps dist/lof-tools equal to a build of the tip of main.  The committed
+# binary is a convenience download for players who do not want to install a
+# toolchain; it is generated, never hand-edited.
+#
+# It runs on pushes to main (i.e. after a PR merges) and only re-commits when
+# the bytes actually changed, so a doc-only merge does not churn the repo.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-binary
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    # The binary is produced on a specific runner image; skip the commit step
+    # for the push this job itself creates.
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake qt6-base-dev
+
+      - name: Build (Release)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)" --target lof-tools
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      # A binary that does not start is worse than no binary, so refuse to
+      # publish one.  There is no --version flag yet, so start the GUI on the
+      # offscreen platform and require it to stay alive instead of crashing.
+      - name: Smoke-test the GUI
+        run: |
+          set -x
+          QT_QPA_PLATFORM=offscreen timeout 5 ./build/lof-tools testdata/GAME1
+          rc=$?
+          # 124 is the timeout firing, which means the app ran until we killed it.
+          if [ "$rc" -ne 124 ]; then
+            echo "GUI exited early with $rc" >&2
+            exit 1
+          fi
+
+      - name: Install into dist/
+        run: |
+          mkdir -p dist
+          install -m 0755 build/lof-tools dist/lof-tools
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- dist/lof-tools; then
+            echo "dist/lof-tools already matches main; nothing to commit."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/lof-tools
+          git commit -m "Update dist/lof-tools to ${GITHUB_SHA::7} [skip ci]"
+          git push origin HEAD:main
