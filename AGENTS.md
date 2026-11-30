@@ -469,6 +469,11 @@ Practical points learned the hard way:
 
 ## Next tasks
 
+- **Profession 12 / NPC is settled** (commit `26edb49`). It is the marker the
+  slot-fill routine writes for a recruited NPC; every profession picker now
+  offers it (`kProfessionChoiceCount`, `profession_choice_name()`), so an NPC in
+  a roster or save party can be loaded, kept and chosen without being rewritten.
+  Nothing further to do here unless new evidence contradicts it.
 - **Save-game editor** (done for party position): `SaveEditorPanel` edits the
   party position (dungeon id + facing) and shows the roster; the character editor
   already edits a save's party members. More non-character state (bank/gold,
