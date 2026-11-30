@@ -29,7 +29,7 @@ The character struct itself is always **410 (0x19a)** bytes.
 | 0x18 | 1 | sex | verified | 0 = female, 1 = male (the lof2 project labels this "class flag"; it is sex) |
 | 0x19 | 1 | alignment | verified | 0 = lawful, 1 = chaotic |
 | 0x1a | 1 | race | verified | 0 Human, 1 Half-Elf, 2 Elf, 3 Halfling, 4 Dwarf, 5 Half-Orc |
-| 0x1b | 1 | profession | verified | 0..11; **12 = off-table** (the slot-fill routine writes it, asm `0x1DAAB`; the game draws `??`); 0xff = none (e.g. the Siegurd template) |
+| 0x1b | 1 | profession | verified | 0..11 = Warrior..Monk; **12 = NPC** (the slot-fill routine writes it, asm `0x1DAAB`; the game draws `??`). Engine readers guard with `cmp ..., 0xb` / `ja` (asm `0x26501`, `0x2A660`), so 12+ is a separate non-profession class |
 | 0x1e | 1 | defence (AC) | likely | recomputed by the engine's armour routine; shown read-only |
 | 0x20 | 2 | HP max | verified | word |
 | 0x22 | 2 | HP current | verified | word |
@@ -101,6 +101,7 @@ All tables live inside `LOF.EXE` (no data file carries them). The name tables in
 | sex | 2 | Female, Male |
 | race | 6 | Human, Half-Elf, Elf, Halfling, Dwarf, Half-Orc |
 | profession | 12 | Warrior, Barbarian, Rogue, Smith, Scout, Priest, Druid, Magician, Illusionist, Paladin, Healer, Monk |
+| profession (picker) | 13 | the 12 above plus `12 = NPC` (recruited from a template; shown as `??`) |
 | alignment | 2 | Lawful, Chaotic |
 | skills | 9 | Negotiating, Attack, Defence, Concentration, Pick-pocketing, Stalking, Trap detecting, Trap disarming, Lock picking |
 | languages | 8 | Common, Animal, Orc, Lizard, Dwarven, Elven, Dark, Magic |
@@ -132,6 +133,8 @@ be added once confirmed.
 
 - The exact meaning of the attribute-modifier bytes `0x5b`, `0x5c`, `0x5e`,
   `0x5f` and the flags `0x6a`, `0x0f`, `0x24` (they feed the party-status view).
-- The two-byte seed pair at `0x14` and the SNSC seed vector at `0x7a` for
-  monsters (PCs use the language bytes there; monsters carry combat stats).
+- The two-byte pair at `0x14` is not decoded.  The `0x7a` region *is* decoded
+  (language flags, above); the slot-fill routine sets the flag at
+  `0x7a + template[0x2a]` to the value `2` (asm `0x1DBF1`), which is a language
+  value, not a separate "seed vector" as earlier notes in this file said.
 - The item-table fields beyond name/weight (class/effect bytes) are not decoded.

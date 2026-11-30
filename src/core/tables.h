@@ -35,11 +35,25 @@ constexpr size_t kSkillCount = 9;
 constexpr size_t kLanguageCount = 8;
 
 // The profession byte value the slot-fill routine writes unconditionally when it
-// copies a class/SNSC template into a party slot (asm 0x1DAAB `mov byte ptr
-// es:[bx+si+0x1b], 0xc`).  It is one past the last real profession (the name
-// table has 12 entries, 0..11), so the party panel draws two "?" glyphs for it.
-// Treat it as an off-table value, not as a profession, and never as corruption.
+// copies a class template into a party slot (asm 0x1DAAB `mov byte ptr
+// es:[bx+si+0x1b], 0xc`).  It is one past the last real profession (the display
+// name table has 12 entries, 0..11), so the party panel draws two "?" glyphs.
+//
+// This value marks an NPC: the engine's own data files for NPCs and monsters are
+// `SYST/NSC<dd>` (NSC being the 8.3 spelling of NPC), and every engine reader
+// that indexes a per-profession table guards with `cmp ..., 0xb` / `ja` and
+// treats anything above 11 as the separate non-profession class (asm 0x26501,
+// 0x2A660).  A member carrying 12 is one the game recruited from a template
+// rather than generated, and it keeps a zeroed stat block.
 constexpr uint8_t kNscProfession = 12;
+
+// The number of entries a profession picker must offer: the 12 real
+// professions plus the NPC value.  12 is a legitimate, writable value -- the
+// slot-fill routine writes it for a recruited NPC -- so a picker that offered
+// only 0..11 would have no item for such a member.  Loading one would leave the
+// combo on some other entry, and the next save of any unrelated field would
+// silently rewrite the marker.  Always offer this many.
+constexpr size_t kProfessionChoiceCount = kProfessionCount + 1;
 
 // The character condition/status table (char offset 0x1f).  Eight entries; the
 // engine's own table is 8 fixed 6-byte short forms at image 0x3cca0 with the
@@ -68,6 +82,8 @@ const char* spell_name(int index1based);
 const char* sex_name(uint8_t index);          // 0 female, 1 male
 const char* race_name(uint8_t index);         // 0 Human .. 5 Half-Orc
 const char* profession_name(uint8_t index);   // 0 Warrior .. 11 Monk
+// Label for a profession picker entry; covers 0..11 and the NPC value.
+const char* profession_choice_name(uint8_t index);
 const char* alignment_name(uint8_t index);    // 0 Lawful, 1 Chaotic
 const char* skill_name(size_t index);         // 0 .. 8
 const char* language_name(size_t index);      // 0 .. 7

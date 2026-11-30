@@ -132,7 +132,7 @@ saves. The authoritative, complete map is
 | 0x18 | byte | sex (0 female, 1 male) — lof2 calls this "class flag"; see the note below |
 | 0x19 | byte | alignment (0 lawful, 1 chaotic) |
 | 0x1a | byte | race (0 Human .. 5 Half-Orc) |
-| 0x1b | byte | profession 0..11; **12 = NSC** (recruited special); 0xff = none |
+| 0x1b | byte | profession 0..11; **12 = NPC** (recruited from a template) |
 | 0x1e | byte | total defence / armour class (engine-recomputed; read-only) |
 | 0x20/0x22 | word | max / current HP |
 | 0x25/0x27/0x28/0x2b/0x2d/0x30/0x32/0x34/0x36 | bytes | the nine skills, in the sheet builder's read order (Negotiating, Attack, Defence, Concentration, Pick-pocketing, Stalking, Trap detecting, Trap disarming, Lock picking) |
@@ -174,11 +174,11 @@ for the editors:
 Real example: `GAME1` slot 3 (Laladil) has `0x6a = 1` with the whole spell
 region zeroed — one learned spell, fully spent.
 
-### Profession byte 12 marks a template-filled member (an NSC)
+### Profession byte 12 marks an NPC (a template-filled member)
 
 The profession name table has exactly **12** entries, 0..11 (`LOF.EXE` 0x41e98;
 `kProfessionCount == 12` here). The routine that fills a party slot from a
-class/SNSC template writes the constant **12** into the profession byte:
+class template writes the constant **12** into the profession byte:
 
 ```
 1DAA2: mov es, [0xb036]                       ; party image being filled
@@ -191,6 +191,28 @@ party record's profession byte, and 0x19a == 410 is our `kCharSize`. Because 12
 is one past the table the party panel runs off the end and draws two `?` glyphs —
 lof2 matched that against the oracle screenshot
 (`docs/notes-maintainer-town.md`, "Out-of-range profession").
+
+**Why "NPC" and not merely "off-table".** The value is the game's marker for a
+recruited NPC, established three ways:
+
+- The engine's NPC/monster data files are `SYST/NSC<dd>` — `NSC` is the 8.3
+  spelling of NPC (lof2 `docs/blockers/A.md` calls it the "NPC/monster table").
+- Every engine reader that indexes a per-profession table guards the index with
+  `cmp ..., 0xb` / `ja` and sends 12+ down a separate path, so the engine treats
+  it as a class of its own rather than a bad index (asm `0x26501`, `0x2A660`).
+- Real data matches: `testdata/ROST.user` carries Siegurd with `profession=12`
+  and an all-zero stat block, the signature of a template-filled recruit.
+
+It is normal game state, never corruption — the sanitiser must not "repair" it.
+
+**Every profession picker must offer 12 as a choice.** Iterate
+`kProfessionChoiceCount` (== `kProfessionCount + 1`) and label entries with
+`profession_choice_name()`, not the 12-entry `profession_name()`. Offering only
+0..11 leaves the combo with no item for an NPC, so a roster that holds one cannot
+be given a different NPC — and a future picker that mapped an unknown value back
+to index 0 would rewrite the marker on the next save of any unrelated field.
+`test_nsc_marker` asserts the range covers 12 and that every entry has a real
+label.
 
 The routine is a **whole slot fill**, not just this byte. It writes `+0x18`
 (from the template's `+0x4c`), `+0x1c`, `+0x1d`, `+0x1e`, `+0x20`/`+0x22` (HP
@@ -222,14 +244,15 @@ value as normal, not as corruption (`test_nsc_marker`).
 loop — `0x264B6` tests `+0x6a` (spell count), and `0x264C4` bumps a 32-bit
 counter that is then compared against 2, 3 and 4 — and what that loop counts is
 undecoded. In particular do not write that 12 "skips the numeric sheet fields"
-or "selects the NSC combat path"; the `??` glyphs are explained by the table
+or "selects the NPC combat path"; the `??` glyphs are explained by the table
 running off its end, and lof2's own note calls the combat/equip behaviour a
 property of the zeroed stat block, not of this branch.
 
-Also: in lof2, "NSC" primarily names the `SYST/NSC<dd>` NPC/monster record table
-(`docs/blockers/A.md`). Our `kNscProfession` / `is_nsc()` use the word in the
-narrower "member filled from an SNSC template" sense; keep that distinction in
-mind when reading their docs.
+"NSC" in lof2 names the `SYST/NSC<dd>` NPC/monster record table
+(`docs/blockers/A.md`) — it is the 8.3 spelling of NPC, so lof2's word and ours
+mean the same thing. Our `kNscProfession` / `is_nsc()` name the profession byte
+value that marks such a member; keep the identifier for continuity, but write
+"NPC" in prose and UI.
 
 **lof2 cites `0x190FF` and `0x195CF` for this flag. Neither address exists in
 `analysis/lof.asm`** (it only contains reached code), so those two are
@@ -436,9 +459,9 @@ Practical points learned the hard way:
   transcription.
 - `docs/GUESSWORK.md` and `docs/blockers/*.md` distinguish proven findings from
   open items (the `G-0NN` ids). Its `notes-*.md` files carry the dated evidence.
-- lof2's vocabulary is not always ours. "NSC" there usually means the
-  `SYST/NSC<dd>` NPC/monster record table, while our `kNscProfession` /
-  `is_nsc()` mean "member filled from a class/SNSC template".
+- lof2's vocabulary is mostly ours. "NSC" there names the `SYST/NSC<dd>`
+  NPC/monster record table (8.3 spelling of NPC), which is the same thing our
+  `kNscProfession` / `is_nsc()` mark: a member filled from a class template.
 - Its open items can be *closed* from here: G-018 listed a "finalize step" that
   sets `present=1` as undecoded, and the writes are readable at
   `0x1DA40..0x1DCBB` (see the profession section above). Conversely, some of its

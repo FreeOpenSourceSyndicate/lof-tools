@@ -390,10 +390,12 @@ static void test_character_edit_roundtrip(const std::string& dir) {
 // Profession byte 12 is one past the 12-entry name table.  The slot-fill routine
 // writes it unconditionally (asm 0x1DAAB) and the game draws "??" for it, so it
 // must never be treated as corruption, and must not be mistaken for a real
-// profession.  What else the engine does with the value is unverified.
+// profession.  Value 12 is the game's NPC marker: the NPC/monster data files are
+// SYST/NSC<dd> and the per-profession table readers guard with `cmp ..., 0xb` /
+// `ja` (asm 0x26501, 0x2A660), sending 12+ down a separate path.
 static void test_nsc_marker(const std::string& dir) {
     CHECK(kNscProfession == 12);
-    CHECK(std::string(profession_name(kNscProfession)) == "?? (NSC)");
+    CHECK(std::string(profession_name(kNscProfession)) == "?? (NPC)");
     CHECK(std::string(profession_name(11)) == "Monk");
 
     Character c;
@@ -402,13 +404,13 @@ static void test_nsc_marker(const std::string& dir) {
     c.set_profession(kNscProfession);
     CHECK(c.is_nsc());
     CHECK(c.profession() == 12);
-    // A real profession, and the "empty" marker 0xff, are not NSCs.
+    // A real profession, and any other value, are not NPCs.
     c.set_profession(0);
     CHECK(!c.is_nsc());
     c.set_profession(0xff);
     CHECK(!c.is_nsc());
 
-    // A sanitizer must leave a valid NSC roster alone: the marker is normal game
+    // A sanitiser must leave a valid NPC roster alone: the marker is normal game
     // state, so the file is reported clean and round-trips byte for byte.
     std::vector<uint8_t> file;
     CHECK(read_file(dir + "/ROST1.cheat", file));
@@ -424,7 +426,7 @@ static void test_nsc_marker(const std::string& dir) {
     CHECK(reparsed.all_intact());
     CHECK(reparsed.records[0].character.is_nsc());
 
-    // A roster whose only oddity is the NSC marker must be reported clean.
+    // A roster whose only oddity is the NPC marker must be reported clean.
     const std::string nsc_path = dir + "/_nsc_probe.rost";
     CHECK(write_file(nsc_path, nsc_file));
     const SanitizeReport report = inspect(nsc_path);
@@ -432,6 +434,46 @@ static void test_nsc_marker(const std::string& dir) {
     CHECK(!report.flagged);
     CHECK(report.findings.empty());
     std::remove(nsc_path.c_str());
+
+    // Real game data: the shipped ROST.user carries Siegurd with profession 12
+    // and an all-zero stat block, which is what an NPC record looks like.
+    std::vector<uint8_t> real;
+    CHECK(read_file(dir + "/ROST.user", real));
+    RostFile user = parse_rost(real);
+    CHECK(user.ok);
+    const Character* siegurd = nullptr;
+    for (const auto& rec : user.records)
+        if (rec.character.name() == "Siegurd") siegurd = &rec.character;
+    CHECK(siegurd != nullptr);
+    if (siegurd) {
+        CHECK(siegurd->is_nsc());
+        CHECK(siegurd->profession() == 12);
+        CHECK(siegurd->str() == 0 && siegurd->con() == 0 && siegurd->dex() == 0);
+        CHECK(siegurd->intel() == 0 && siegurd->wis() == 0);
+    }
+
+    // The value must be a first-class choice in every picker, or a roster holding
+    // an NPC would be silently rewritten by the next save of an unrelated field.
+    // The pickers iterate 0..kProfessionChoiceCount-1 and label each entry with
+    // profession_choice_name(), so assert that range covers 12 and that each
+    // entry has its own non-placeholder label.
+    CHECK(kProfessionChoiceCount == kProfessionCount + 1);
+    CHECK(kNscProfession < kProfessionChoiceCount);
+    for (size_t i = 0; i < kProfessionChoiceCount; ++i) {
+        const std::string label = profession_choice_name((uint8_t)i);
+        CHECK(!label.empty());
+        CHECK(label != "none");
+    }
+    CHECK(std::string(profession_choice_name(kNscProfession)) !=
+          std::string(profession_choice_name(0)));
+    // Editing an unrelated field must leave the marker alone.
+    Character npc;
+    npc.set_present(true);
+    npc.set_name("Siegurd");
+    npc.set_profession(kNscProfession);
+    npc.set_name("Siegurd II");
+    CHECK(npc.is_nsc());
+    CHECK(npc.profession() == 12);
 }
 
 // The editors must write back only the bytes a form actually changed.  Bytes the

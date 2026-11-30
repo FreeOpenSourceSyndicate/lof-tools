@@ -108,8 +108,11 @@ CharacterForm::CharacterForm(QWidget* parent) : QWidget(parent) {
     race_ = new QComboBox(this);
     for (uint8_t i = 0; i < kRaceCount; ++i) race_->addItem(race_name(i), i);
     profession_ = new QComboBox(this);
-    for (uint8_t i = 0; i < kProfessionCount; ++i)
-        profession_->addItem(profession_name(i), i);
+    // Offer the NPC value too, not just 0..11.  A roster may legitimately hold
+    // it, and a combo with no such item would silently rewrite it on the next
+    // save of any unrelated field.
+    for (uint8_t i = 0; i < kProfessionChoiceCount; ++i)
+        profession_->addItem(profession_choice_name(i), i);
     alignment_ = new QComboBox(this);
     for (uint8_t i = 0; i < kAlignmentCount; ++i)
         alignment_->addItem(alignment_name(i), i);
@@ -404,22 +407,23 @@ void CharacterForm::load(const Character& c) {
     loading_ = false;
 }
 
-// A member whose profession byte is 12 came from the slot-fill path that copies
-// a class/SNSC template (asm 0x1DAAB writes the constant), not from character
-// generation.  The profession name table has 12 entries, so the game prints two
-// "?" glyphs in that field, and the member's stat block stays zeroed, which the
-// sheet renders as "??".  Say only what is established.
+// A member whose profession byte is 12 is an NPC: it came from the slot-fill
+// path that copies a class template (asm 0x1DAAB writes the constant), not from
+// character generation.  The profession name table has 12 entries, so the game
+// prints two "?" glyphs in that field, and the member's stat block stays zeroed,
+// which the sheet renders as "??".  Say only what is established.
 void CharacterForm::update_nsc_note() {
     const bool nsc = profession_->currentData().toInt() == (int)kNscProfession;
     nsc_note_->setVisible(nsc);
     if (!nsc) return;
     nsc_note_->setText(
-        tr("<b>Template-filled member (profession 12).</b> The game's profession "
-           "table has 12 entries (0-11), so it draws \"??\" in this field. This "
-           "value is written by the routine that fills a slot from a class "
-           "template (asm 0x1DAAB), and such a member keeps a zeroed stat block. "
-           "It is a normal state, not corruption. Pick a real profession to turn "
-           "the member into an ordinary character."));
+        tr("<b>NPC (profession 12).</b> The game's profession table has 12 "
+           "entries (0-11), so it draws \"??\" in this field. This value is "
+           "written by the routine that fills a slot from a class template (asm "
+           "0x1DAAB), and such a member keeps a zeroed stat block. It is a "
+           "normal state, not corruption, so the sanitiser leaves it alone. "
+           "Choosing a real profession here turns it into an ordinary "
+           "character."));
     nsc_note_->setStyleSheet("color: #7a4a00;");
 }
 

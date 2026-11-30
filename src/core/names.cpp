@@ -118,10 +118,17 @@ const char* race_name(uint8_t index) {
 }
 
 const char* profession_name(uint8_t index) {
-    // 12 is not a profession: the recruit routine writes it as the NSC marker
+    // 12 is not a profession: it is the NPC marker the recruit routine writes
     // (asm 0x1DAAB), and the engine renders the field as "??" for such a member.
-    if (index == kNscProfession) return "?? (NSC)";
+    if (index == kNscProfession) return "?? (NPC)";
     return index < kProfessionCount ? kProfessionNames[index] : "none";
+}
+
+const char* profession_choice_name(uint8_t index) {
+    // Unlike profession_name(), this covers every value a picker offers, so the
+    // NPC entry gets a real label rather than the "none" fallback.
+    if (index == kNscProfession) return "?? (NPC) - recruited, not generated";
+    return profession_name(index);
 }
 
 const char* alignment_name(uint8_t index) {
